@@ -83,14 +83,25 @@ def _bp_child(folded: str) -> str | None:
     return None
 
 
-def _documented(parent: Node, child: Node, evidence: dict[str, float], idf: dict[str, float]) -> float:
+def _shared(kids: list[Node], lang: str) -> set[str]:
+    """Words in every sibling's title ("degree" in first/second/third degree)."""
+    if len(kids) < 3:
+        return set()
+    sets = [set(tokens(k.titles.get(lang) or k.title)) for k in kids if not k.residual]
+    return set.intersection(*sets) if len(sets) >= 2 else set()
+
+
+def _documented(parent: Node, child: Node, kids: list[Node], evidence: dict[str, float],
+                idf: dict[str, float]) -> float:
     """Documented idf mass of the child's distinguishing words, best language.
 
-    Zero unless at least MIN_FRACTION of that mass is documented.
+    Distinguishing words are in the child's title but neither in the
+    parent's nor in every sibling's. Zero unless at least MIN_FRACTION of
+    that mass is documented.
     """
     best = 0.0
     for lang, title in child.titles.items():
-        ptoks = set(tokens(parent.titles.get(lang) or parent.title))
+        ptoks = set(tokens(parent.titles.get(lang) or parent.title)) | _shared(kids, lang)
         dist = {t for t in tokens(title) if t not in ptoks and t not in STOPWORDS and t not in WEAK}
         mass = sum(idf.get(t, 1.0) for t in dist)
         if not mass:
@@ -126,7 +137,9 @@ def walk(nodes: dict[str, Node], valid: set[str], idf: dict[str, float], code: s
                 return c
         best, best_s = None, 0.0
         for k in kids:
-            got = _documented(node, k, evidence, idf)
+            if k.residual:  # "other specified" / "unspecified" are fallbacks, not matches
+                continue
+            got = _documented(node, k, kids, evidence, idf)
             if got > best_s:
                 best, best_s = k, got
         if best is None:

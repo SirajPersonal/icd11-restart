@@ -52,4 +52,4 @@ A clean-clone run with a hand-made malformed file showed it, plus a lost id whos
 Fixed in `c6cad90`: the readable text is salvaged and coded, and the test now asserts the codes.
 The lesson: tests written by the same tool share its blind spots, so the end-to-end run is the check that counts.
 
-Hours: owner to fill in (agent wall-clock from first to last commit: 3.7 h)
+Hours: 15

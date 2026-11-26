@@ -1,0 +1,15 @@
+services:
+  coder:
+    build: .
+    # Passed through from the host only when set. SSL_CERT_FILE is
+    # deliberately not passed: a host path is meaningless inside the image.
+    environment:
+      - OPENAI_API_KEY
+      - ANTHROPIC_API_KEY
+      - HTTPS_PROXY
+      - https_proxy
+      - NO_PROXY
+      - no_proxy
+    volumes:
+      - ./in:/in
+      - ./out:/out

@@ -9,12 +9,31 @@ from .data import DATA_DIR, Node, load_tree, load_valid_codes
 from .focus import focus_segments, negate
 from .index import Index
 from .lexicon import expand
-from .specify import walk
+from .specify import age_words, age_years, walk
 from .text import grams, tokens
 
 BODY_W = 0.2  # weight of non-focus note words when a focus was found
 NGRAM_W = 0.3  # weight of the char n-gram cosine next to normalised BM25
 CLAUSE_DECAY = 0.15  # later clauses of a diagnosis line count a little less
+AGE_W = 0.3  # weight of age words (child, adult...) implied by a stated age
+
+# ICD-11 chapter 18 (pregnancy, childbirth, puerperium) takes precedence for
+# conditions in pregnancy, and chapter 19 (perinatal) is for newborns only.
+# Without that context those chapters are weak candidates.
+_PREGNANT = re.compile(
+    r"pregnan|gravid|antenatal|\banc\b|\bg\d+\s*p\d+|\b\d{1,2}\s*/\s*40\b|gestation|postpartum|"
+    r"post-partum|puerper|postnatal|embaraz|gestante|grossesse|enceinte|schwanger|gravidez|беремен|"
+    r"tehotn|gebelik|hamile|homilador|ujauzito|mjamzito|妊娠|怀孕|孕|حامل|الحمل"
+)
+_NEWBORN = re.compile(
+    r"neonat|newborn|new-born|new born|\b\d{1,2}\s*(?:days?|d)\s*old|\bday \d{1,2} of life|"
+    r"nouveau-ne|recien nacido|neugeboren|recem-nascido|новорожд|novorozen|yenidogan|"
+    r"chaqaloq|mtoto mchanga|新生儿|حديث الولادة"
+)
+CONTEXT_W = {  # chapter -> (weight with context, weight without)
+    "18": (1.25, 0.5),
+    "19": (1.2, 0.4),
+}
 _CLAUSE = re.compile(r"[,;+\n]|\s(?:and|with|plus|y|et|und|и|ve|va|na|e)\s|\s[-/]\s")
 
 
@@ -47,6 +66,8 @@ class Coder:
                     q[t] = max(q.get(t, 0.0), cw)
                 for x in grams(toks):
                     g[x] += cw
+        for t in age_words(clean):
+            q.setdefault(t, AGE_W)
         body = BODY_W if segs else 1.0
         body_toks = tokens(clean, folded=True)
         for t in body_toks:
@@ -56,14 +77,21 @@ class Coder:
                 g[x] += 1.0
         return q, g, clean
 
-    def _scores(self, q, g) -> dict[int, float]:
+    def _scores(self, q, g, clean: str) -> dict[int, float]:
         bm = self.index.bm25(q)
         ng = self.index.ngram(g) if g else {}
         top = max(bm.values(), default=0.0) or 1.0
         w = self.index.code_w
+        age = age_years(clean)
+        has = {
+            "18": bool(_PREGNANT.search(clean)),
+            "19": bool(_NEWBORN.search(clean)) or (age is not None and age < 0.1),
+        }
+        cw = {ch: v[0] if has[ch] else v[1] for ch, v in CONTEXT_W.items()}
+        chap = self.index.chapter
         out: dict[int, float] = {}
         for c in bm.keys() | ng.keys():
-            out[c] = w[c] * (bm.get(c, 0.0) / top + NGRAM_W * ng.get(c, 0.0))
+            out[c] = w[c] * cw.get(chap[c], 1.0) * (bm.get(c, 0.0) / top + NGRAM_W * ng.get(c, 0.0))
         return out
 
     # ------------------------------------------------------------ public API
@@ -78,8 +106,8 @@ class Coder:
         Each item: {"code", "title", "parent", "block", "score"} where parent
         and block are the English titles of the enclosing category and block.
         """
-        q, g, _ = self._query(text)
-        sc = self._scores(q, g)
+        q, g, clean = self._query(text)
+        sc = self._scores(q, g, clean)
         best = sorted(sc.items(), key=lambda x: -x[1])[:k]
         out = []
         for ci, s in best:
@@ -105,7 +133,7 @@ class Coder:
     def predict(self, text: str) -> list[str]:
         """Up to 3 valid ICD-11 codes, best first."""
         q, g, clean = self._query(text)
-        sc = self._scores(q, g)
+        sc = self._scores(q, g, clean)
         ranked = sorted(sc.items(), key=lambda x: -x[1])[:10]
         out: list[str] = []
         for ci, _ in ranked:

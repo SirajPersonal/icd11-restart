@@ -7,7 +7,7 @@ At each level the walk picks, in order:
    are documented, with the diagnosis focus counting more than the rest of
    the note;
 2. a child that is the "without complication" / "uncomplicated" default;
-3. the residual ".Z unspecified" child;
+3. the residual ".Z unspecified" child (or an "Unspecified ..." child);
 4. otherwise it stops and keeps the current category.
 
 Blood pressure readings are read as numbers for essential hypertension.
@@ -21,7 +21,8 @@ from .text import STOPWORDS, WEAK, fold, tokens
 
 MIN_FRACTION = 0.34  # share of a child's distinguishing idf mass that must be documented
 _DEFAULT = re.compile(r"\b(?:without|uncomplicated|no complication|not complicated)\b")
-_BP = re.compile(r"\b(?:bp|blood pressure|ta|pa|ад|kb|td|ta)\D{0,12}?(\d{2,3})\s*/\s*(\d{2,3})\b")
+# Any 150/95 or 150 over 95; only consulted when walking essential hypertension.
+_BP = re.compile(r"(?<![\d/.])(\d{2,3})\s*(?:/|over|na|sur|zu|на)\s*(\d{2,3})(?![\d/.])")
 _AGE = re.compile(
     r"\b(\d{1,3})\s*(?:-?\s*(?:yo|y/o|yrs?|years?)(?:[- ]old)?|y\b|ans?\b|anos?\b|jahre?\b|лет\b|года?\b|let\b|yas\w*|yosh\w*|miaka)"
     r"|\b(?:age[d]?|edad|age|alter|возраст|vek|yas|yosh|umri)\s*:?\s*(\d{1,3})\b"
@@ -62,7 +63,7 @@ def bp_reading(folded: str) -> tuple[int, int] | None:
     best = None
     for m in _BP.finditer(folded):
         s, d = int(m.group(1)), int(m.group(2))
-        if 60 <= s <= 300 and 30 <= d <= 200 and s > d:
+        if 70 <= s <= 300 and 40 <= d <= 160 and s - d >= 15:
             if best is None or s > best[0]:
                 best = (s, d)
     return best
@@ -132,6 +133,8 @@ def walk(nodes: dict[str, Node], valid: set[str], idf: dict[str, float], code: s
             best = next((k for k in kids if _DEFAULT.search(fold(k.title))), None)
         if best is None:
             best = next((k for k in kids if k.code.endswith("Z")), None)
+        if best is None:  # residual without a .Z code, e.g. "Unspecified asthma"
+            best = next((k for k in kids if fold(k.title).startswith("unspecified")), None)
         if best is None:
             return node.code
         node = best

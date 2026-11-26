@@ -17,10 +17,11 @@ A code's score is the best of its language documents.
 from __future__ import annotations
 
 import math
+import re
 from collections import defaultdict
 
 from .data import LANGS, Node
-from .text import STOPWORDS, WEAK, grams, tokens
+from .text import STOPWORDS, WEAK, fold, grams, tokens
 
 K1, B = 1.2, 0.75
 PARENT_W, BLOCK_W = 0.3, 0.15
@@ -30,6 +31,20 @@ NGRAM_MAX_DF = 0.02  # drop char n-grams found in more than 2% of documents
 # Chapters that rarely carry a note's main condition.
 CHAPTER_W = {"25": 0.5, "26": 0.5, "23": 0.7}
 RESIDUAL_OTHER_W = 0.85  # ".Y other specified" categories
+NEG_TITLE_W = 0.5  # "X without Y" titles when the note documents Y
+
+# "without ..." inside a title, up to the next comma: those words describe
+# what the category excludes, so they are not evidence for it.
+_TITLE_NEG = re.compile(
+    r"(?:(?<!\w)(?:without|sin|sans|ohne|bez|без|sem|بدون|دون)(?!\w)|未提及|不伴)([^,，;]*)"
+)
+
+
+def split_title(title: str) -> tuple[str, str]:
+    """(positive part, excluded part) of a folded title."""
+    f = fold(title)
+    neg = [m.group(1) for m in _TITLE_NEG.finditer(f)]
+    return _TITLE_NEG.sub(" ", f), " ".join(neg)
 
 
 def _ancestors(nodes: dict[str, Node], n: Node) -> tuple[list[Node], Node | None]:
@@ -53,6 +68,8 @@ class Index:
         own_lists: list[list[str]] = []
         ctx_lists: list[dict[str, float]] = []
         self.code_w: list[float] = []
+        self.chapter: list[str] = []
+        neg_lists: list[set[str]] = []
         cache: dict[str, list[str]] = {}
 
         def toks_of(s: str) -> list[str]:
@@ -70,6 +87,7 @@ class Index:
             if n.residual and n.code.endswith("Y"):
                 w *= RESIDUAL_OTHER_W
             self.code_w.append(w)
+            self.chapter.append(n.chapter)
             cats, block = _ancestors(nodes, n)
             for lang in LANGS:
                 t = n.titles.get(lang)
@@ -82,8 +100,10 @@ class Index:
                 if block is not None:
                     for tok in toks_of(block.titles.get(lang) or block.title):
                         ctx[tok] = max(ctx.get(tok, 0.0), BLOCK_W)
+                pos, neg = split_title(t)
                 doc_code.append(ci)
-                own_lists.append(toks_of(t))
+                own_lists.append(tokens(pos, folded=True))
+                neg_lists.append(set(tokens(neg, folded=True)) - STOPWORDS if neg else set())
                 ctx_lists.append(ctx)
         self.doc_code = doc_code
         nd = len(doc_code)
@@ -116,6 +136,11 @@ class Index:
                 idf = self.idf[tok]
                 post[tok].append((d, idf * f * (K1 + 1) / (f + norm), idf if tok in content else 0.0))
         self.post = dict(post)
+        npost: dict[str, list[int]] = defaultdict(list)
+        for d, neg in enumerate(neg_lists):
+            for tok in neg:
+                npost[tok].append(d)
+        self.npost = dict(npost)
 
         # char 4-gram tf-idf, unit-normalised per document
         gdf: dict[str, int] = defaultdict(int)
@@ -148,11 +173,14 @@ class Index:
                 score[d] += w * c
                 if m:
                     cov[d] += m * min(w, 1.0)
+        excluded = {d for tok, w in q.items() if w >= 0.5 for d in self.npost.get(tok, ())}
         best: dict[int, float] = {}
         mass, dc = self.mass, self.doc_code
         for d, s in score.items():
             frac = min(cov.get(d, 0.0) / mass[d], 1.0)
             s *= COVER_FLOOR + (1 - COVER_FLOOR) * frac
+            if d in excluded:
+                s *= NEG_TITLE_W
             ci = dc[d]
             if s > best.get(ci, 0.0):
                 best[ci] = s

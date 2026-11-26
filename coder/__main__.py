@@ -1,9 +1,9 @@
 """python -m coder IN OUT
 
 Reads JSONL lines {"id", "text"} and writes one {"id", "codes"} line per
-input id. A malformed line never stops the run: its id is salvaged when
-possible (and gets an empty code list), otherwise the line is skipped with
-a warning on stderr. The output is written to a temporary file and moved
+input id. A malformed line never stops the run: its id and as much of its
+text as can be read are salvaged when possible (no text means an empty code
+list), otherwise the line is skipped with a warning on stderr. The output is written to a temporary file and moved
 into place, so a crash never leaves a half-written file.
 
 The offline answers are written first. Then, when OPENAI_API_KEY or
@@ -22,6 +22,9 @@ import time
 from pathlib import Path
 
 _ID = re.compile(r'"id"\s*:\s*("(?:[^"\\]|\\.)*"|-?\d+)')
+_TEXT = re.compile(r'"text"\s*:\s*"')
+_STR = re.compile(r'(?:[^"\\]|\\.)*')
+_ESC = {"n": "\n", "t": "\t", "r": "\r", "b": "\b", "f": "\f"}
 
 
 def warn(msg: str) -> None:
@@ -48,14 +51,32 @@ def read_notes(path: Path) -> list[tuple[object, str | None]]:
                 if m:
                     try:
                         nid = json.loads(m.group(1))
-                    except ValueError:
-                        nid = None
-                    if nid is not None:
-                        warn(f"line {no}: malformed JSON, salvaged id {nid!r}")
-                        notes.append((nid, None))
-                        continue
+                    except ValueError:  # a bad escape inside the id: keep it as written
+                        nid = m.group(1)[1:-1]
+                    text = _salvage_text(line.rstrip("\r\n"))
+                    warn(f"line {no}: malformed JSON, salvaged id {nid!r}"
+                         + (" and text" if text else ", writing no codes"))
+                    notes.append((nid, text))
+                    continue
                 warn(f"line {no}: malformed and no id found, skipped")
     return notes
+
+
+def _salvage_text(line: str) -> str | None:
+    """Best-effort text of a malformed line: what follows "text": with JSON escapes undone."""
+    m = _TEXT.search(line)
+    if not m:
+        return None
+    raw = _STR.match(line, m.end()).group()  # up to the closing quote, or the end of a cut line
+
+    def unescape(e: re.Match) -> str:
+        s = e.group(1)
+        return chr(int(s[1:], 16)) if s[0] == "u" else _ESC.get(s, s)
+
+    text = re.sub(r"\\(u[0-9a-fA-F]{4}|.)", unescape, raw)
+    # join surrogate pairs from \\uXXXX escapes; a lone surrogate becomes U+FFFD
+    text = text.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+    return text if text.strip() else None
 
 
 def code_offline(coder, notes) -> list[dict]:

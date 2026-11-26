@@ -27,7 +27,19 @@ def test_salvages_ids_from_malformed_lines(tmp_path):
         '{"text": "no id"}',
     ])
     notes = read_notes(src)
-    assert notes == [("a", "Dx: hypertension"), ("b", None), (7, None)]
+    assert notes == [("a", "Dx: hypertension"), ("b", "unterminated"), (7, None)]
+
+
+def test_salvages_text_and_odd_ids_from_malformed_lines(tmp_path):
+    src = tmp_path / "in.jsonl"
+    _write(src, [
+        r'{"id": "c", "text": "Dx: café 😀 \"x\"\nok", "style": "typed",}',
+        r'{"id": "bad\u12", "text": "Imp: asthma"}',
+        '{"id": "d", "text": ',
+        r'{"id": "e", "text": "lone \ud83d"',
+    ])
+    assert read_notes(src) == [("c", 'Dx: café \U0001F600 "x"\nok'), (r"bad\u12", "Imp: asthma"),
+                               ("d", None), ("e", "lone �")]
 
 
 def test_every_salvaged_id_gets_a_row(tmp_path):
@@ -61,9 +73,10 @@ def test_cli_end_to_end(tmp_path, coder, monkeypatch):
 
     monkeypatch.setattr(coder_mod.Coder, "load", classmethod(lambda cls: coder))
     src, dst = tmp_path / "in.jsonl", tmp_path / "out.jsonl"
-    _write(src, ['{"id": "n1", "text": "Imp: acute otitis media"}', '{"id": "n2", "text": "bad'])
+    _write(src, ['{"id": "n1", "text": "Imp: acute otitis media"}', '{"id": "n2", "text": "Imp: acute otitis med',
+                 '{"id": "n3"'])
     assert cli.main([str(src), str(dst)]) == 0
     rows = [json.loads(x) for x in dst.read_text(encoding="utf-8").splitlines()]
-    assert [r["id"] for r in rows] == ["n1", "n2"]
-    assert rows[0]["codes"] and rows[1]["codes"] == []
+    assert [r["id"] for r in rows] == ["n1", "n2", "n3"]
+    assert rows[0]["codes"] and rows[1]["codes"][0] == rows[0]["codes"][0] and rows[2]["codes"] == []
     assert cli.main([str(src)]) == 2

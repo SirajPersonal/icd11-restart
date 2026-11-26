@@ -35,3 +35,11 @@ Commit: `WHO release data: tabulation in 11 languages`
 - **Seen:** every one of the 18,375 scoring codes is in the English tabulation with the same title, URI, leaf and residual flag, and the 01-26 tabulation has no extra codes. Parents resolve for 19,163/19,163 rows via foundation URI (residual .Y/.Z rows have no foundation URI but do have a parent). 609 scoring codes carry a coding note. Translation coverage of scoring codes: tr 100%, pt 99.8%, fr/es/zh/cs 96.5%, uz 96.4%, ru/ar 95.6%, de 94.1%; the gaps are genuinely empty titles in WHO's files, not parse errors.
 - **Surprising:** the `.txt` is not valid TSV for `csv`: records end in CRLF but unquoted coding notes contain bare LF, and in some languages CRLF too, so the parser joins physical lines until a record has all columns. Non-English files add a `TitleEN` column. Only English coding notes are kept.
 - **Revisit:** translated coding notes and block titles, if multilingual retrieval needs more context.
+
+### 5. 2026-11-26 13:22 · Standard-library-only runtime
+Commit: `Add ICD-11 tree loading, text normalisation and retrieval index`
+
+- **Options:** vendor SDKs plus numpy/scikit-learn/rapidfuzz for vectors and fuzzy matching; Python standard library only.
+- **Chosen:** standard library only, targeting Python 3.13; pytest is a dev-only dependency in `requirements-dev.txt`.
+- **Why:** the image must build from a clean clone with no pip step, Docker Hub and PyPI access is unreliable from the build network, and `urllib` honours `HTTPS_PROXY` for the online phase. BM25 and sparse char n-gram cosine are a few dozen lines with dicts, so numpy buys speed we do not need.
+- **Revisit:** if index build time matters more than image simplicity, precompute the postings into a committed file.

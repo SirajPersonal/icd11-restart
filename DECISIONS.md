@@ -98,3 +98,48 @@ Commit: `Docker image and compose service for the graded run`
 - **Seen:** image 211 MB; the exact brief command on dev wrote 60/60 rows, 0 invalid codes; index build was 72 s inside Docker Desktop on this laptop against about 20 s native.
 - **Surprising:** under Git Bash on Windows, `/in/notes.jsonl` is rewritten to a Windows path unless `MSYS_NO_PATHCONV=1` is set. This is a host shell quirk, not an image bug.
 - **Revisit:** prebuild the index at image build time if start-up ever matters against the 60 minute cap.
+
+### 11. 2026-11-26 14:44 · Providers, models and verified prices
+Commit: `Add stdlib OpenAI and Anthropic client with spend cap, retries and breaker`
+
+- **Options:** one fixed cheap model; one fixed strong model; a ranked list chosen at run time from the keys present and the projected cost.
+- **Chosen:** a ranked list of 8 models with prices checked on the provider pages on 2026-11-26 (table in `docs/LLM.md`). The highest tier projected within half the $0.90 cap wins; ties go to the cheaper model, which also picks the provider when both keys are set. For 300 notes that is gpt-6-luna ($0.117 projected) or, with only an Anthropic key, claude-haiku-5-5 ($0.132). `CODER_MODEL` overrides.
+- **Why:** half the cap leaves room for second rounds, retries and a wrong estimate; the stronger models only pay off when the run is small.
+- **Seen:** gpt-6.1-terra projects to $1.111 for 300 notes, over the whole cap, but $0.238 for 60, so a dev-sized run would use it.
+- **Surprising:** the Haiku 5.5 tokenizer counts about 30% more tokens, enough to make it slightly dearer than gpt-6-luna at equal list prices.
+- **Revisit:** the tier ranking is a judgement, not a measurement; rank by real accuracy once a key is available. Model names may change by grading time; 404 moves to the next model.
+
+### 12. 2026-11-26 14:44 · Prompt: grouped candidates, listed codes only, one optional second round
+Commit: `Add online coding step: grouped candidate prompt, validated answers, write as you go`
+
+- **Options:** a flat candidate list; free-typed codes allowed; always two calls (extract, then choose); one call with a grouped tree and an optional search round.
+- **Chosen:** one call per note over a tree of at most 45 codes (parent, every child with `.Y`/`.Z`, coding notes, titles in the note language), strict schema or forced tool output, codes must be copied from the list. A second round runs only if the model fills `search` or answers `low` confidence. The system prompt is static and cacheable, with 5 invented examples in 5 languages; no dev or held-out note is used.
+- **Why:** most offline errors are the wrong level of specificity, which siblings make visible; listed codes only rules out ICD-10 shaped or invented codes; one call halves the spend against always two.
+- **Seen:** about 800 user and 2490 system tokens per prompt on dev; in the mock run 74% of input tokens were cache reads.
+- **Revisit:** the 45-code cap and the second-round trigger are untuned without real answers.
+
+### 13. 2026-11-26 14:44 · Budget and time policy
+Commit: `Add stdlib OpenAI and Anthropic client with spend cap, retries and breaker`
+
+- **Options:** count spend after each call; reserve a fixed amount per call; reserve the worst case and settle to billed usage.
+- **Chosen:** each call reserves its worst case (high input estimate at the higher of input and cache write price, plus 800 output tokens) in a shared, locked ledger and settles to the billed usage; a call that could cross `CODER_BUDGET_USD` (0.90) is not sent. Timed-out calls are charged at the reservation. No new call starts 3000 s after process start; 8 workers.
+- **Why:** with 8 concurrent workers, counting after the fact can overshoot the provider's $1 cap; the reservation makes overshoot impossible by construction.
+- **Seen:** the thread test with 100 concurrent reservations never passes the cap.
+- **Revisit:** shrink `MAX_OUT` once real answer lengths are known, which would let more calls fit near the cap.
+
+### 14. 2026-11-26 14:44 · Write as you go, least sure notes first
+Commit: `Add online coding step: grouped candidate prompt, validated answers, write as you go`
+
+- **Options:** write once at the end; append per answer; rewrite the whole file atomically at intervals.
+- **Chosen:** the offline file is written before any call; then the file is rewritten atomically every 10 answers or every `CODER_FLUSH_S` (10 s), and once at the end. Notes are sent in order of the smallest gap between the two best offline candidates.
+- **Why:** a kill at any moment leaves a complete, valid file; if time or money runs out, the notes left on offline answers are the ones the offline coder was surest about.
+- **Revisit:** nothing planned.
+
+### 15. 2026-11-26 14:44 · Failure handling and network surprises
+Commit: `Add stdlib OpenAI and Anthropic client with spend cap, retries and breaker`
+
+- **Options:** trust the default urllib proxy handling; build the proxy explicitly with a preflight check.
+- **Chosen:** fixed official hosts only (`*_BASE_URL` ignored; `CODER_*_URL` for tests), an explicit `ProxyHandler` from `HTTPS_PROXY` honouring `NO_PROXY`, a 5 s TCP preflight, retries with backoff and `Retry-After` for 429, 5xx and transport errors, a breaker after 5 consecutive transport failures, 404 to the next model, 401/403 drops the provider, known 400 parameter errors fixed and remembered. Any exception keeps the offline answer.
+- **Seen:** Docker with a fake key and an unroutable proxy printed `API not reachable, offline answers only`, wrote 60/60 rows at 67.5/75, and took 26 s against 19 s with no key.
+- **Surprising:** `ProxyHandler({})` registers no proxy methods but still replaces the default handler that reads the environment, which is exactly what is wanted. urllib capitalizes header names (`X-api-key`), so the tests compare lowercased. On Windows a refused local connect takes about 2 s rather than failing at once. `float(env.get(x) or 3000)` silently treated `CODER_DEADLINE_S=0` as unset; the default is now a string.
+- **Revisit:** real-model accuracy is unmeasured; the mock reports usage as characters divided by 4.

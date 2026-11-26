@@ -81,3 +81,20 @@ Commit: `Down-weight suspected '?X' diagnoses in the query`
 - **Seen:** the reference offline dev score is 66.7; this coder reaches 67.5. Held-out aggregate (160 notes, scored once, never inspected per note): top1 0.606, top3 0.725, 16.1/25.
 - **Seen:** index build 20 to 65 s depending on machine load, prediction about 66 ms per note, so build plus 300 notes stays well under 2 minutes.
 - **Revisit:** the gap between dev and held-out shows the lexicon and cues still lean towards the dev style; the online LLM path is the planned remedy.
+
+### 9. 2026-11-26 14:12 · Held-out set kept at 55% non-English, borderline golds kept
+Commit: `Held-out evaluation set: 160 notes, 23 chapters, 12 languages`
+
+- **Seen:** 160 notes over 23 chapters (6 to 8 each; none from 23, 25, 26), 12 languages plus code-switched Swahili-English. 88 notes (55%) are not English against a planned 40%. Styles: typed 62, short 56, ambient 42. Only one gold code (GA05.0) is shared with dev. Every gold code is in `mms-2026-01.json`.
+- **Options:** regenerate to hit 40% non-English; drop the borderline notes; keep as written.
+- **Chosen:** keep as written. The brief says slice B is where non-English notes are, so over-weighting them is the safer error. Borderline golds (ME05.0 vs DD91.1, AA3Z, BB20.Z, 8A00.0Z, FA92.0Z, and QA13 vs QE13) are listed in `eval/README.md` and stay as written, so the score is not tuned by editing gold.
+- **Revisit:** a second independent writer, to measure how much the set reflects one author's style.
+
+### 10. 2026-11-26 14:12 · Docker image without a pip step
+Commit: `Docker image and compose service for the graded run`
+
+- **Options:** install SDKs in the image; ship a prebuilt index pickle; stdlib only with the index built at start-up.
+- **Chosen:** `FROM python:3.13-slim`, copy `data/` and `coder/`, entrypoint `python -m coder`. `./in` and `./out` are mounted; API keys and both cases of the proxy variables pass through; `SSL_CERT_FILE` is deliberately not passed, since a host path is meaningless in the container. `.dockerignore` keeps `eval/`, tests and docs out.
+- **Seen:** image 211 MB; the exact brief command on dev wrote 60/60 rows, 0 invalid codes; index build was 72 s inside Docker Desktop on this laptop against about 20 s native.
+- **Surprising:** under Git Bash on Windows, `/in/notes.jsonl` is rewritten to a Windows path unless `MSYS_NO_PATHCONV=1` is set. This is a host shell quirk, not an image bug.
+- **Revisit:** prebuild the index at image build time if start-up ever matters against the 60 minute cap.

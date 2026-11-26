@@ -13,3 +13,13 @@ def coder():
     from coder import Coder
 
     return Coder.load()
+
+
+@pytest.fixture(autouse=True)
+def no_real_api(monkeypatch):
+    """No test may reach a real API or a gateway configured on the host."""
+    for k in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_BASE_URL", "ANTHROPIC_BASE_URL",
+              "HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "NO_PROXY", "no_proxy",
+              "CODER_OPENAI_URL", "CODER_ANTHROPIC_URL", "CODER_MODEL", "CODER_BUDGET_USD",
+              "CODER_DEADLINE_S", "CODER_WORKERS", "CODER_FLUSH_S"):
+        monkeypatch.delenv(k, raising=False)

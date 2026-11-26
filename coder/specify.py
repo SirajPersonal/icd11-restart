@@ -3,11 +3,12 @@
 ICD-11 asks for the most specific category the documentation supports.
 At each level the walk picks, in order:
 
-1. a child whose distinguishing words (its title minus the parent's title)
-   are documented, with the diagnosis focus counting more than the rest of
-   the note;
+1. a non-residual child whose distinguishing words (its title minus the
+   parent's and minus words every sibling shares) are documented, with the
+   diagnosis focus counting more than the rest of the note;
 2. a child that is the "without complication" / "uncomplicated" default;
-3. the residual ".Z unspecified" child (or an "Unspecified ..." child);
+3. the residual ".Z unspecified" child, or a child titled "Unspecified ..."
+   or "... without specification ...";
 4. otherwise it stops and keeps the current category.
 
 Blood pressure readings are read as numbers for essential hypertension.
@@ -21,6 +22,7 @@ from .text import STOPWORDS, WEAK, fold, tokens
 
 MIN_FRACTION = 0.34  # share of a child's distinguishing idf mass that must be documented
 _DEFAULT = re.compile(r"\b(?:without(?! specification)|uncomplicated|no complication|not complicated)\b")
+_UNSPEC = re.compile(r"^unspecified\b|\bwithout specification\b")
 # Any 150/95 or 150 over 95; only consulted when walking essential hypertension.
 _BP = re.compile(r"(?<![\d/.])(\d{2,3})\s*(?:/|over|na|sur|zu|на)\s*(\d{2,3})(?![\d/.])")
 _AGE = re.compile(
@@ -147,7 +149,7 @@ def walk(nodes: dict[str, Node], valid: set[str], idf: dict[str, float], code: s
         if best is None:
             best = next((k for k in kids if k.code.endswith("Z")), None)
         if best is None:  # residual without a .Z code, e.g. "Unspecified asthma"
-            best = next((k for k in kids if fold(k.title).startswith("unspecified")), None)
+            best = next((k for k in kids if _UNSPEC.search(fold(k.title))), None)
         if best is None:
             return node.code
         node = best

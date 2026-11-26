@@ -15,7 +15,7 @@ The limits are 8 CPU, 16 GB RAM, no GPU, 60 min, $1 of OpenAI/Anthropic, and no 
 All built ahead of time from public WHO release files and committed under `data/who/`:
 
 - `SimpleTabulation-ICD-11-MMS-{en,fr,es,pt,de,ru,ar,zh,tr,uz,cs}` from `icdcdn.who.int/static/releasefiles/2026-01/`: titles in 11 languages, hierarchy (parent), block and chapter titles, coding notes.
-- Index terms and inclusions (the `id.who.int` API) need WHO API credentials, which we do not have. `scripts/fetch_who_terms.py` supports them via `WHO_CLIENT_ID`/`WHO_CLIENT_SECRET`; the index merges the file if present.
+- Index terms and inclusions (the `id.who.int` API) need WHO API credentials, which we do not have. A fetcher using `WHO_CLIENT_ID`/`WHO_CLIENT_SECRET` was planned but not built, so they are not used.
 
 ## Pipeline per note
 

@@ -18,7 +18,7 @@ Commit: `Design, plan and decision log`
 
 - **Seen:** `icdcdn.who.int/static/releasefiles/2026-01/` serves the full tabulation with titles in 11 languages (en, fr, es, pt, de, ru, ar, zh, tr, uz, cs) without credentials. Index terms and inclusions are only in the `id.who.int` API, which needs OAuth credentials.
 - **Options:** register for WHO API credentials; use the token the WHO browser fetches for itself; release files only.
-- **Chosen:** release files now; an optional fetcher for index terms that uses official credentials if they are provided. Using the browser's obfuscated token was rejected: it sidesteps WHO's access control and could break at any time.
+- **Chosen:** release files now; an optional fetcher for index terms that uses official credentials if they are provided (never built, see entry 17). Using the browser's obfuscated token was rejected: it sidesteps WHO's access control and could break at any time.
 - **Revisit:** fetch index terms with registered credentials; they are the largest remaining offline gain.
 
 ### 3. 2026-11-26 12:40 · Held-out evaluation written by a separate agent
@@ -143,3 +143,20 @@ Commit: `Add stdlib OpenAI and Anthropic client with spend cap, retries and brea
 - **Seen:** Docker with a fake key and an unroutable proxy printed `API not reachable, offline answers only`, wrote 60/60 rows at 67.5/75, and took 26 s against 19 s with no key.
 - **Surprising:** `ProxyHandler({})` registers no proxy methods but still replaces the default handler that reads the environment, which is exactly what is wanted. urllib capitalizes header names (`X-api-key`), so the tests compare lowercased. On Windows a refused local connect takes about 2 s rather than failing at once. `float(env.get(x) or 3000)` silently treated `CODER_DEADLINE_S=0` as unset; the default is now a string.
 - **Revisit:** real-model accuracy is unmeasured; the mock reports usage as characters divided by 4.
+
+### 16. 2026-11-26 15:05 · Clean-clone verification and malformed-line salvage
+Commit: `Salvage the text of malformed input lines, and ids with bad escapes`
+
+- **Options:** trust the unit tests and the earlier Docker run; run the exact brief command from a fresh `git clone` with normal, fake-key, 300-note and malformed inputs.
+- **Seen:** from a fresh clone, no key: 60/60 rows, 67.5/75, 33 s wall (index 21 s, 77 ms/note). Fake `OPENAI_API_KEY` with `HTTPS_PROXY=http://10.255.255.1:3128`: `API not reachable, offline answers only`, 60/60 rows, 67.5/75, 36 s, no call sent so $0. 300 notes (dev x5, unique ids): 300/300 rows, 39 s wall, 57 ms/note.
+- **Failure found:** a malformed line (cut mid-text, trailing comma) kept its id but got no codes, so it scored 0 with most of its text readable; an id holding a bad `\u` escape was dropped. The unit test asserted the empty answer, so the suite was green.
+- **Chosen:** salvage the text after `"text": "` up to the closing quote or the end of the line, undo JSON escapes (lone surrogates become U+FFFD), and keep a bad-escape id as written. Salvaged dev lines now get the same codes as the intact lines. pyflakes also found two lexicon keys overridden by later entries; the dead ones were dropped with no behaviour change.
+- **Revisit:** a line with no `"text"` key at all still gets an empty answer; coding the raw line would be a guess.
+
+### 17. 2026-11-26 15:05 · README: hidden-score estimate and what is claimed
+Commit: `README, clean-clone results and final decisions`
+
+- **Options:** quote dev and held-out as the estimate; give a range discounted for dev tuning and for the held-out set being cleaner than real notes; give an online number.
+- **Chosen:** an offline range of about 67 to 79 / 100 (55 to 63 core, 12 to 16 generalisation), and no number for the online path, since no key was available and only a mock API was used.
+- **Seen:** `docs/DESIGN.md` described a `scripts/fetch_who_terms.py` that was never written; the line now says the fetcher was planned but not built.
+- **Revisit:** measure the online path on dev and held-out as soon as a key is available, and replace the estimate.

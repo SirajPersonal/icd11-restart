@@ -1,0 +1,117 @@
+"""Offline ICD-11 coder: retrieval over WHO titles plus a specificity walk."""
+from __future__ import annotations
+
+import re
+from collections import defaultdict
+from pathlib import Path
+
+from .data import DATA_DIR, Node, load_tree, load_valid_codes
+from .focus import focus_segments, negate
+from .index import Index
+from .lexicon import expand
+from .specify import walk
+from .text import grams, tokens
+
+BODY_W = 0.2  # weight of non-focus note words when a focus was found
+NGRAM_W = 0.3  # weight of the char n-gram cosine next to normalised BM25
+CLAUSE_DECAY = 0.15  # later clauses of a diagnosis line count a little less
+_CLAUSE = re.compile(r"[,;+\n]|\s(?:and|with|plus|y|et|und|и|ve|va|na|e)\s|\s[-/]\s")
+
+
+class Coder:
+    """Codes free-text clinical notes to ICD-11 MMS codes without network."""
+
+    def __init__(self, nodes: dict[str, Node], valid: set[str]):
+        self.nodes = nodes
+        self.valid = valid
+        self.index = Index(nodes, valid)
+
+    @classmethod
+    def load(cls, data_dir: Path = DATA_DIR) -> "Coder":
+        """Build the coder from data/ (about 20 s, done once)."""
+        return cls(load_tree(data_dir), load_valid_codes(data_dir))
+
+    # ------------------------------------------------------------ queries
+
+    def _query(self, text: str):
+        """(word weights, char n-gram weights, non-negated folded note)."""
+        clean = negate(expand(text))
+        segs = focus_segments(clean)
+        q: dict[str, float] = {}
+        g: dict[str, float] = defaultdict(float)
+        for seg, w in segs:
+            for i, clause in enumerate(_CLAUSE.split(seg)):
+                cw = w * max(0.6, 1 - CLAUSE_DECAY * i)
+                toks = tokens(clause, folded=True)
+                for t in toks:
+                    q[t] = max(q.get(t, 0.0), cw)
+                for x in grams(toks):
+                    g[x] += cw
+        body = BODY_W if segs else 1.0
+        body_toks = tokens(clean, folded=True)
+        for t in body_toks:
+            q.setdefault(t, body)
+        if not segs:
+            for x in grams(body_toks):
+                g[x] += 1.0
+        return q, g, clean
+
+    def _scores(self, q, g) -> dict[int, float]:
+        bm = self.index.bm25(q)
+        ng = self.index.ngram(g) if g else {}
+        top = max(bm.values(), default=0.0) or 1.0
+        w = self.index.code_w
+        out: dict[int, float] = {}
+        for c in bm.keys() | ng.keys():
+            out[c] = w[c] * (bm.get(c, 0.0) / top + NGRAM_W * ng.get(c, 0.0))
+        return out
+
+    # ------------------------------------------------------------ public API
+
+    def is_valid(self, code: str) -> bool:
+        """True if code is in data/mms-2026-01.json."""
+        return code in self.valid
+
+    def candidates(self, text: str, k: int = 40) -> list[dict]:
+        """Top-k categories for a note, best first.
+
+        Each item: {"code", "title", "parent", "block", "score"} where parent
+        and block are the English titles of the enclosing category and block.
+        """
+        q, g, _ = self._query(text)
+        sc = self._scores(q, g)
+        best = sorted(sc.items(), key=lambda x: -x[1])[:k]
+        out = []
+        for ci, s in best:
+            n = self.nodes[self.index.codes[ci]]
+            parent, block = "", ""
+            p = self.nodes.get(n.parent) if n.parent else None
+            while p is not None:
+                if p.kind == "category" and not parent:
+                    parent = p.title
+                if p.kind == "block":
+                    block = p.title
+                    break
+                p = self.nodes.get(p.parent) if p.parent else None
+            out.append({"code": n.code, "title": n.title, "parent": parent, "block": block,
+                        "score": round(s, 4)})
+        return out
+
+    def specify(self, code: str, text: str) -> str:
+        """Most specific valid descendant of code that the note supports."""
+        q, _, clean = self._query(text)
+        return walk(self.nodes, self.valid, self.index.idf, code, q, clean)
+
+    def predict(self, text: str) -> list[str]:
+        """Up to 3 valid ICD-11 codes, best first."""
+        q, g, clean = self._query(text)
+        sc = self._scores(q, g)
+        ranked = sorted(sc.items(), key=lambda x: -x[1])[:10]
+        out: list[str] = []
+        for ci, _ in ranked:
+            c = walk(self.nodes, self.valid, self.index.idf, self.index.codes[ci], q, clean)
+            if c in self.valid and c not in out:
+                out.append(c)
+            if len(out) == 3:
+                break
+        return out

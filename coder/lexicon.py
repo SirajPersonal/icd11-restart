@@ -102,7 +102,6 @@ PHRASES: dict[str, str] = {
     "intestinal bilharzia": "schistosomiasis due to schistosoma mansoni",
     "thrush": "candidosis", "oral thrush": "candidosis of oral mucous membranes",
     "vaginal thrush": "vulvovaginal candidosis", "yeast infection": "candidosis",
-    "ringworm": "dermatophytosis tinea", "athlete's foot": "tinea pedis",
     "frozen shoulder": "adhesive capsulitis of shoulder",
     "tennis elbow": "lateral epicondylitis", "golfer's elbow": "medial epicondylitis",
     "graves": "thyrotoxicosis with diffuse goitre", "graves disease": "thyrotoxicosis with diffuse goitre",

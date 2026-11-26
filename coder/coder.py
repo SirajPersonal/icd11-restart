@@ -35,6 +35,21 @@ CONTEXT_W = {  # chapter -> (weight with context, weight without)
     "19": (1.2, 0.4),
 }
 _CLAUSE = re.compile(r"[,;+\n]|\s(?:and|with|plus|y|et|und|и|ve|va|na|e)\s|\s[-/]\s")
+# "?X" is clinical shorthand for a suspected, unconfirmed diagnosis; it runs
+# to the end of the sentence. ICD coding reports the confirmed condition.
+_SUSPECT = re.compile(r"(?<!\w)\?\s*(?=\w)[^.]*")
+SUSPECT_W = 0.5
+
+
+def _suspected(clause: str, w: float) -> list[tuple[str, float]]:
+    """Split a clause into (text, weight) with "?X" parts down-weighted."""
+    out, last = [], 0
+    for m in _SUSPECT.finditer(clause):
+        out.append((clause[last:m.start()], w))
+        out.append((m.group(), w * SUSPECT_W))
+        last = m.end()
+    out.append((clause[last:], w))
+    return out
 
 
 class Coder:
@@ -61,11 +76,12 @@ class Coder:
         for seg, w in segs:
             for i, clause in enumerate(_CLAUSE.split(seg)):
                 cw = w * max(0.6, 1 - CLAUSE_DECAY * i)
-                toks = tokens(clause, folded=True)
-                for t in toks:
-                    q[t] = max(q.get(t, 0.0), cw)
-                for x in grams(toks):
-                    g[x] += cw
+                for part, pw in _suspected(clause, cw):
+                    toks = tokens(part, folded=True)
+                    for t in toks:
+                        q[t] = max(q.get(t, 0.0), pw)
+                    for x in grams(toks):
+                        g[x] += pw
         for t in age_words(clean):
             q.setdefault(t, AGE_W)
         body = BODY_W if segs else 1.0

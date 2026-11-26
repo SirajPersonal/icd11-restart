@@ -26,3 +26,12 @@ Commit: `Design, plan and decision log`
 
 - **Why:** a held-out set written by the same hand that writes the lexicon measures the lexicon, not generalisation.
 - **Chosen:** a separate agent with no access to the coder writes notes across all chapters and 10+ languages, with gold checked against the release. The coder is never tuned on a specific held-out note.
+
+### 4. 2026-11-26 12:50 · WHO tabulation parsed into two committed files
+Commit: `WHO release data: tabulation in 11 languages`
+
+- **Options:** commit the raw zips (~55 MB); parse the `.xlsx` (needs openpyxl); parse the `.txt` with stdlib into compact gzip JSONL.
+- **Chosen:** stdlib parse of the `.txt` into `data/who/mms_en.jsonl.gz` (0.47 MB: 26 chapters, 788 blocks, 18,375 categories with parent, flags and 635 coding notes) and `data/who/titles_i18n.jsonl.gz` (2.03 MB). Chapters V and X (functioning, 17k extension codes) are dropped since they never score. Output is byte-identical across rebuilds (gzip mtime 0).
+- **Seen:** every one of the 18,375 scoring codes is in the English tabulation with the same title, URI, leaf and residual flag, and the 01-26 tabulation has no extra codes. Parents resolve for 19,163/19,163 rows via foundation URI (residual .Y/.Z rows have no foundation URI but do have a parent). 609 scoring codes carry a coding note. Translation coverage of scoring codes: tr 100%, pt 99.8%, fr/es/zh/cs 96.5%, uz 96.4%, ru/ar 95.6%, de 94.1%; the gaps are genuinely empty titles in WHO's files, not parse errors.
+- **Surprising:** the `.txt` is not valid TSV for `csv`: records end in CRLF but unquoted coding notes contain bare LF, and in some languages CRLF too, so the parser joins physical lines until a record has all columns. Non-English files add a `TitleEN` column. Only English coding notes are kept.
+- **Revisit:** translated coding notes and block titles, if multilingual retrieval needs more context.

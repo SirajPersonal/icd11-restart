@@ -43,3 +43,41 @@ Commit: `Add ICD-11 tree loading, text normalisation and retrieval index`
 - **Chosen:** standard library only, targeting Python 3.13; pytest is a dev-only dependency in `requirements-dev.txt`.
 - **Why:** the image must build from a clean clone with no pip step, Docker Hub and PyPI access is unreliable from the build network, and `urllib` honours `HTTPS_PROXY` for the online phase. BM25 and sparse char n-gram cosine are a few dozen lines with dicts, so numpy buys speed we do not need.
 - **Revisit:** if index build time matters more than image simplicity, precompute the postings into a committed file.
+
+### 6. 2026-11-26 14:08 · Retrieval design and weights
+Commit: `Add ICD-11 tree loading, text normalisation and retrieval index`
+
+- **Options:** BM25 over titles only; BM25 plus char n-gram cosine; dense embeddings (ruled out by the stdlib-only runtime).
+- **Chosen:** BM25 over the 11-language titles, with parent titles at weight 0.3 and block titles at 0.15 so a terse child title still matches the words of its category, multiplied by a query-coverage factor. A char 4-gram cosine at weight 0.3 catches spelling variants and inflections across languages. The query is the note after negation blanking, with focus segments (assessment headers 1.0, spoken diagnosis cues in clinician turns 0.9, other 0.6) and the body at 0.2, decaying per clause.
+- **Why:** the diagnosis is almost always stated in an assessment line or a spoken cue, so weighting those beats any lexicon; parent and block context come from the release itself rather than from dev notes.
+- **Chosen weights:** chapters 25 and 26 at 0.5 and chapter 23 at 0.7, since external-cause and supplementary codes are rarely the main code. Chapters 18 (pregnancy) and 19 (perinatal) are boosted to 1.25 and 1.2 only when the note mentions pregnancy or a newborn, and damped to 0.5 and 0.4 otherwise. Age words are added at 0.3. Suspected diagnoses written as "?X" are kept at 0.5 weight so a confirmed diagnosis ranks first.
+- **Seen:** dev candidate recall @10/@20/@40/@60 went from 50/54/56/58 at baseline to 59/59/60/60.
+- **Revisit:** a chapter-18 weight of 1.5 regressed dev, so the gate stays modest.
+
+### 7. 2026-11-26 14:08 · Specificity policy
+Commit: `Resolve retrieved residual categories from their parent`
+
+- **Options:** report the retrieved code as is; always descend to the residual child; walk children using what the note documents.
+- **Chosen:** from the retrieved category, step to a non-residual child only when the note documents its distinguishing words (words in its title minus the parent and words shared with siblings, at least 34% of them). Otherwise take the "without complication" child, then the `.Z` child, then a child titled "Unspecified" or "without specification", else stop. Blood pressure readings pick the BA00 subtype. A retrieved residual code is re-walked from its parent so retrieval noise cannot lock in "unspecified".
+- **Why:** this follows the ICD-11 convention of coding to the most specific documented level and using the residual category only when the detail is missing.
+- **Rejected:** prefix-stem matching in the walk (regressed a correct dev note).
+- **Revisit:** some misses are a wrong residual against a documented child where the note words differ from title words (for example "congested" against "congestive").
+
+### 8. 2026-11-26 14:08 · Dev score progression
+Commit: `Down-weight suspected '?X' diagnoses in the query`
+
+- **Seen:** dev (60 notes), score = 75 * (2/3 top1 + 1/3 top3):
+
+| Change | top1 | top3 | Score /75 | Recall @10/@20/@40/@60 |
+|---|---|---|---|---|
+| Baseline | 0.617 | 0.717 | 48.7 | 50/54/56/58 |
+| b0fc109 chapter gating, exclusions | 0.683 | 0.767 | 53.3 | 52/55/56/58 |
+| 7046c7d + 44b519e walk and title wording | 0.833 | 0.883 | 63.8 | 57/57/58/58 |
+| 08722a1 resolve residuals from parent | 0.850 | 0.917 | 65.4 | 57/57/58/58 |
+| 1b866e9 "without specification" fallback | 0.867 | 0.917 | 66.2 | 57/57/58/58 |
+| 2fa33c5 spoken diagnosis cues | 0.867 | 0.933 | 66.7 | 59/59/60/60 |
+| f1459ff "?X" down-weighting | 0.883 | 0.933 | 67.5 | 59/59/60/60 |
+
+- **Seen:** the reference offline dev score is 66.7; this coder reaches 67.5. Held-out aggregate (160 notes, scored once, never inspected per note): top1 0.606, top3 0.725, 16.1/25.
+- **Seen:** index build 20 to 65 s depending on machine load, prediction about 66 ms per note, so build plus 300 notes stays well under 2 minutes.
+- **Revisit:** the gap between dev and held-out shows the lexicon and cues still lean towards the dev style; the online LLM path is the planned remedy.

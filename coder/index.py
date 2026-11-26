@@ -102,8 +102,9 @@ class Index:
                         ctx[tok] = max(ctx.get(tok, 0.0), BLOCK_W)
                 pos, neg = split_title(t)
                 doc_code.append(ci)
-                own_lists.append(tokens(pos, folded=True))
-                neg_lists.append(set(tokens(neg, folded=True)) - STOPWORDS if neg else set())
+                own = tokens(pos, folded=True)
+                own_lists.append(own)
+                neg_lists.append(set(tokens(neg, folded=True)) - STOPWORDS - set(own) if neg else set())
                 ctx_lists.append(ctx)
         self.doc_code = doc_code
         nd = len(doc_code)

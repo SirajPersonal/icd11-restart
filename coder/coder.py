@@ -130,6 +130,19 @@ class Coder:
         q, _, clean = self._query(text)
         return walk(self.nodes, self.valid, self.index.idf, code, q, clean)
 
+    def resolve(self, code: str, q: dict[str, float], clean: str) -> str:
+        """Code to report for a retrieved category.
+
+        A retrieved residual (".Y other specified", ".Z unspecified") matched
+        on its parent's words, so the choice among siblings is redone from
+        the parent: a documented sibling first, the residual only as fallback.
+        """
+        n = self.nodes.get(code)
+        if n is not None and n.residual and n.parent in self.nodes \
+                and self.nodes[n.parent].kind == "category":
+            code = self.nodes[n.parent].code
+        return walk(self.nodes, self.valid, self.index.idf, code, q, clean)
+
     def predict(self, text: str) -> list[str]:
         """Up to 3 valid ICD-11 codes, best first."""
         q, g, clean = self._query(text)
@@ -137,7 +150,7 @@ class Coder:
         ranked = sorted(sc.items(), key=lambda x: -x[1])[:10]
         out: list[str] = []
         for ci, _ in ranked:
-            c = walk(self.nodes, self.valid, self.index.idf, self.index.codes[ci], q, clean)
+            c = self.resolve(self.index.codes[ci], q, clean)
             if c in self.valid and c not in out:
                 out.append(c)
             if len(out) == 3:

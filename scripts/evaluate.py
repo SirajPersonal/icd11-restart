@@ -23,7 +23,6 @@ sys.path.insert(0, str(ROOT))
 
 from coder import Coder  # noqa: E402
 from coder.__main__ import code_offline, read_notes, write_atomic  # noqa: E402
-from coder.specify import walk  # noqa: E402
 
 DEV = ROOT / "data" / "dev_notes.jsonl"
 HELDOUT = ROOT / "eval" / "heldout_notes.jsonl"
@@ -49,7 +48,7 @@ def recall(coder: Coder, path: Path) -> dict[int, int]:
         cands = [c["code"] for c in coder.candidates(row["text"], max(KS))]
         first = None
         for i, c in enumerate(cands):
-            if c in gold or walk(coder.nodes, coder.valid, coder.index.idf, c, q, clean) in gold:
+            if c in gold or coder.resolve(c, q, clean) in gold:
                 first = i
                 break
         for k in KS:

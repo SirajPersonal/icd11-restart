@@ -20,7 +20,7 @@ from .data import Node
 from .text import STOPWORDS, WEAK, fold, tokens
 
 MIN_FRACTION = 0.34  # share of a child's distinguishing idf mass that must be documented
-_DEFAULT = re.compile(r"\b(?:without|uncomplicated|no complication|not complicated)\b")
+_DEFAULT = re.compile(r"\b(?:without(?! specification)|uncomplicated|no complication|not complicated)\b")
 # Any 150/95 or 150 over 95; only consulted when walking essential hypertension.
 _BP = re.compile(r"(?<![\d/.])(\d{2,3})\s*(?:/|over|na|sur|zu|на)\s*(\d{2,3})(?![\d/.])")
 _AGE = re.compile(

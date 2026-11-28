@@ -173,3 +173,62 @@ Commit: `Log decision: no embeddings or LangChain`
   - A framework would replace a few dozen lines of our own code and add a dependency (see #5).
 - **Cost:** weaker meaning match across languages and synonyms (a note saying "heart attack" against a title saying "myocardial infarction") unless the lexicon or the LLM covers it. The dev to held-out gap (67.5/75 to 16.1/25) is partly this. Size and speed of an encoder here are not measured.
 - **Revisit:** first candidate is a small multilingual encoder as a third score next to BM25 and char n-grams, built on a separate branch and judged on the held-out set. Same item as the revisit in #1.
+
+### 19. 2026-11-28 14:50 · Experiment (branch `encoder`): multilingual-e5-small as a third retrieval score
+Commits: `Optional sentence-encoder score next to BM25 and char n-grams`, `Build encoder vectors in the image; failures leave the stdlib image`
+Code: branch `encoder` only (kept in the bundle); main records the experiment here and runs without it.
+
+- **Options:** intfloat/multilingual-e5-small or sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2, both with official ONNX exports and the same size; fp32 or the int8 export; vectors committed or built in the image; PyTorch was ruled out for image size.
+- **Chosen:** multilingual-e5-small, revision `614241f622f53c4eeff9890bdc4f31cfecc418b3`, `onnx/model.onnx` (fp32, 470 MB) and `onnx/tokenizer.json`, SHA-256 checked.
+  License MIT, which allows redistribution in the image with the notice.
+  Runtime packages pinned in `requirements-enc.txt` and installed with `--no-deps`: numpy 2.5.5, onnxruntime 1.32.0, tokenizers 0.23.3, flatbuffers, packaging, protobuf.
+  tokenizers' own dependency on huggingface_hub is only for downloads, so it is left out.
+- **Integration:** `coder/encoder.py` loads lazily and optionally; any missing package or file gives one stderr warning and the stdlib path, unchanged.
+  In `_scores` the 200 codes nearest by cosine get `EMB_W * (cosine - 200th cosine)`, so codes with no word or n-gram match can enter the candidate set.
+  The query is the non-negated focus text BM25 sees, with the e5 prefix `query: `; codes are `passage: <English title>`.
+- **Where vectors are built:** a Dockerfile `RUN` step (18,375 x 384 float16, 14 MB), not committed.
+  The model has to be fetched at build time anyway to encode queries, so committing vectors would only save build minutes while adding a binary that must be rebuilt with any model change.
+  Both encoder steps end in `|| echo`, so a failed pip install or download leaves a working stdlib image rather than a failed build.
+- **Seen (feasibility on this machine):** pip from PyPI and downloads from huggingface.co work on the host with the Netskope CA.
+  Inside `docker build` both fail TLS unless the CA is passed as the optional BuildKit secret `ca`; a Windows path in `--secret src=C:/...` made BuildKit hang until `DeadlineExceeded`, a relative path works.
+  Without the secret the build still succeeded in 22 s: 211 MB image, `encoder off` warning, 67.5/75 on dev, as on main.
+  The laptop is a Snapdragon X Elite: host Python is x86-64 under emulation and Docker is linux/arm64 native, so all timings below are from Docker, and the x86-64 build and speed of the grading box are not verified here.
+- **Seen (variants, dev and a no-notes cross-lingual check):** the check queries 300 random codes by their own French, Spanish, Russian, Chinese, Arabic and German titles and counts the English vector in the top 10.
+
+| Code text, model | fr / es / ru / zh / ar / de @10 | Dev, best plateau |
+|---|---|---|
+| title + parent title, fp32 | 262 / 255 / 219 / 114 / 97 / 233 | 67.9 |
+| title only, fp32 | 273 / 279 / 243 / 158 / 151 / 256 | 67.9, 68.3 at one cell |
+| title only, int8 | 272 / 277 / 235 / 140 / 133 / 257 | 67.9 |
+
+- **Chosen from that:** title only, since the parent title hurt every language; fp32, since int8 lost 18 Chinese and 18 Arabic hits for a 350 MB saving the brief does not reward.
+  A min-max rescale (nearest code gets 1) lost on dev at every weight (64.6 to 67.1), because it gives a full point to the nearest code even when nothing matches well; the raw margin was kept.
+  On dev, weights 0.5 to 2.0 at N of 100 to 400 all give 67.9; N=200, W=1.0 is the middle of that plateau.
+- **Revisit:** see #20.
+
+### 20. 2026-11-28 14:50 · Encoder results and verdict: not merged
+Commit: `Log encoder experiment: not merged`
+
+- **Seen:** two configurations run on the held-out set, chosen on dev beforehand; the third allowed run was not used.
+  Held-out recall counts gold, a code whose specificity walk reaches gold, or a code with the gold's stem (`evaluate.py --recall`); baseline is recomputed with the same rule, so it differs slightly from earlier counts.
+
+| Config | Dev /75 | Dev top1 / top3 | Dev recall @10/20/40/60 | Held-out /25 | Held-out top1 / top3 | Held-out recall @10/20/40/60 |
+|---|---|---|---|---|---|---|
+| main, no encoder | 67.5 | 0.883 / 0.933 | 59/59/60/60 | 16.1 | 0.606 / 0.725 | 129/129/134/136 |
+| N=200, W=1.0 (dev plateau) | 67.9 | 0.883 / 0.950 | 59/59/60/60 | 16.1 | 0.606 / 0.725 | 129/130/134/136 |
+| N=400, W=2.0 (dev best cell) | 68.3 | 0.883 / 0.967 | 59/60/60/60 | 16.2 | 0.613 / 0.725 | 129/130/135/136 |
+
+- **Seen (cost, Docker on this laptop, 12 CPUs):** image 1.21 GB against 211 MB.
+  Clean build 7 min 46 s against 22 s: pip 16 s, model download about 70 s, vectors 290 s.
+  Start-up 13 to 14 s either way (one 29 s outlier without the encoder).
+  Per note 97 against 63 ms on the 60 dev notes, and 234 against 50 ms on 300 notes (96 s against 52 s wall); the jump at 300 notes is unexplained.
+  The exact brief command on dev wrote 60/60 rows and scored 67.9/75.
+- **Build risk:** the build now needs pypi.org and huggingface.co.
+  A failure cannot reject the submission, since both steps fall back, but it silently returns the main coder.
+  The x86-64 wheels and the build time on 8 CPUs are not verified here.
+- **Verdict:** not merged; #18 stands, now with numbers.
+  The held-out gain is 0.0 at the dev-chosen setting and 0.1 (one note's top-1) at the dev-best one, inside noise, and the dev gain is one or two notes on a set already at 60/60 recall.
+  Against that the image grows almost six-fold, the build gains two network dependencies and several minutes, and the runtime is no longer stdlib only (#5).
+  A likely reason is that BM25 over the titles in 11 languages already covers most cross-language matches, and the encoder is weakest on Chinese and Arabic, where help was most wanted.
+- **Revisit:** a larger multilingual encoder (e5-base or larger) might pay where e5-small does not, at a higher size and build cost.
+  The encoder may matter more as a candidate source for the LLM path, which reads 40 candidates, than as a third score for the offline top 3.

@@ -39,16 +39,18 @@ def score(gold: Path, pred: Path, per_note: str | None = None) -> str:
     return (r.stdout + r.stderr).strip()
 
 
-def recall(coder: Coder, path: Path) -> dict[int, int]:
+def recall(coder: Coder, path: Path, family: bool = False) -> dict[int, int]:
+    """Notes with a hit in the top k. family: a code sharing the gold's stem counts."""
     hits = {k: 0 for k in KS}
     for line in open(path, encoding="utf-8"):
         row = json.loads(line)
         gold = {g.split("&")[0].split("/")[0].upper() for g in row["gold"]}
+        stems = {g.split(".")[0] for g in gold}
         q, _, clean = coder._query(row["text"])
         cands = [c["code"] for c in coder.candidates(row["text"], max(KS))]
         first = None
         for i, c in enumerate(cands):
-            if c in gold or coder.resolve(c, q, clean) in gold:
+            if c in gold or coder.resolve(c, q, clean) in gold or (family and c.split(".")[0] in stems):
                 first = i
                 break
         for k in KS:
@@ -67,6 +69,8 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--per-note", help="write score.py per-note results for dev here")
     ap.add_argument("--dev-only", action="store_true", help="skip the held-out set (use while tuning)")
+    ap.add_argument("--recall", action="store_true",
+                    help="also print held-out candidate recall@k (aggregate; gold stem counts)")
     args = ap.parse_args()
 
     t = time.perf_counter()
@@ -84,6 +88,9 @@ def main() -> int:
         n, secs = run(coder, HELDOUT, OUT / "heldout_predictions.jsonl")
         print(f"held-out: {n} notes in {secs:.1f} s ({secs / n * 1000:.0f} ms/note)")
         print(score(HELDOUT, OUT / "heldout_predictions.jsonl"))
+        if args.recall:
+            hits = recall(coder, HELDOUT, family=True)
+            print("held-out family recall: " + "  ".join(f"@{k} {hits[k]}/{n}" for k in KS))
     return 0
 
 

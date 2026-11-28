@@ -160,3 +160,16 @@ Commit: `README, clean-clone results and final decisions`
 - **Chosen:** an offline range of about 67 to 79 / 100 (55 to 63 core, 12 to 16 generalisation), and no number for the online path, since no key was available and only a mock API was used.
 - **Seen:** `docs/DESIGN.md` described a `scripts/fetch_who_terms.py` that was never written; the line now says the fetcher was planned but not built.
 - **Revisit:** measure the online path on dev and held-out as soon as a key is available, and replace the estimate.
+
+### 18. 2026-11-28 11:20 · No embeddings, no LangChain, no chunking
+Commit: `Log decision: no embeddings or LangChain`
+
+- **Options:** a multilingual sentence encoder shipped in the image (vectors for the 18,375 titles built at image build time); embeddings through an API; LangChain or a similar framework around retrieval and prompts; the current word and character matching.
+- **Chosen:** keep BM25 plus char 4-gram cosine, own prompt code, no framework, and no chunking.
+- **Why:**
+  - The brief requires an answer for every note with no key, so API embeddings cannot be the floor.
+  - A local encoder needs a runtime such as ONNX or PyTorch plus weights, which means a pip step, a much larger image than 211 MB, and a slower start on 8 CPUs with no GPU. Runtime network access is limited to the two LLM hosts, so weights would have to be committed or baked in.
+  - The corpus is 18,375 short titles, not documents, so chunking has nothing to split. Parent and block titles already supply the surrounding context.
+  - A framework would replace a few dozen lines of our own code and add a dependency (see #5).
+- **Cost:** weaker meaning match across languages and synonyms (a note saying "heart attack" against a title saying "myocardial infarction") unless the lexicon or the LLM covers it. The dev to held-out gap (67.5/75 to 16.1/25) is partly this. Size and speed of an encoder here are not measured.
+- **Revisit:** first candidate is a small multilingual encoder as a third score next to BM25 and char n-grams, built on a separate branch and judged on the held-out set. Same item as the revisit in #1.

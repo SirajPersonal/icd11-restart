@@ -13,3 +13,5 @@ docs
 data/dev_notes.jsonl
 data/predictions.example.jsonl
 *.bundle
+enc
+!scripts/build_vectors.py

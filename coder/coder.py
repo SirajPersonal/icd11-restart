@@ -5,6 +5,7 @@ import re
 from collections import defaultdict
 from pathlib import Path
 
+from . import encoder
 from .data import DATA_DIR, Node, load_tree, load_valid_codes
 from .focus import focus_segments, negate
 from .index import Index
@@ -16,6 +17,8 @@ BODY_W = 0.2  # weight of non-focus note words when a focus was found
 NGRAM_W = 0.3  # weight of the char n-gram cosine next to normalised BM25
 CLAUSE_DECAY = 0.15  # later clauses of a diagnosis line count a little less
 AGE_W = 0.3  # weight of age words (child, adult...) implied by a stated age
+EMB_W = 1.0  # weight of the sentence-encoder margin (coder/encoder.py), if loaded
+EMB_N = 200  # codes nearest by cosine that get an encoder score
 
 # ICD-11 chapter 18 (pregnancy, childbirth, puerperium) takes precedence for
 # conditions in pregnancy, and chapter 19 (perinatal) is for newborns only.
@@ -59,6 +62,7 @@ class Coder:
         self.nodes = nodes
         self.valid = valid
         self.index = Index(nodes, valid)
+        self.enc = encoder.load(self.index.codes)
 
     @classmethod
     def load(cls, data_dir: Path = DATA_DIR) -> "Coder":
@@ -105,10 +109,27 @@ class Coder:
         }
         cw = {ch: v[0] if has[ch] else v[1] for ch, v in CONTEXT_W.items()}
         chap = self.index.chapter
+        em = self._emb(clean)
         out: dict[int, float] = {}
-        for c in bm.keys() | ng.keys():
-            out[c] = w[c] * cw.get(chap[c], 1.0) * (bm.get(c, 0.0) / top + NGRAM_W * ng.get(c, 0.0))
+        for c in bm.keys() | ng.keys() | em.keys():
+            out[c] = w[c] * cw.get(chap[c], 1.0) * (bm.get(c, 0.0) / top + NGRAM_W * ng.get(c, 0.0)
+                                                    + EMB_W * em.get(c, 0.0))
         return out
+
+    def _emb(self, clean: str) -> dict[int, float]:
+        """Code index -> cosine above the EMB_N-th nearest, for the EMB_N nearest codes.
+
+        The query is the same non-negated focus text BM25 sees. Subtracting
+        the EMB_N-th cosine gives 0 at the cut, so codes just inside it get
+        no jump over codes just outside. The margin is kept unscaled: a
+        flat, unsure query adds little.
+        """
+        if self.enc is None:
+            return {}
+        text = " ; ".join(s for s, _ in focus_segments(clean)) or clean
+        top = self.enc.top(text, EMB_N)
+        lo = top[-1][1]
+        return {c: s - lo for c, s in top}
 
     # ------------------------------------------------------------ public API
 
